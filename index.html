@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta property="og:title" content="Dành riêng cho em ✨" />
+  <meta property="og:description" content="Chạm vào để mở món quà nhỏ anh dành tặng em nhé." />
+  <meta property="og:type" content="website" />
+  <title>Dành Tặng Em ✨</title>
+  <link rel="icon" href="data:," />
+
+  <!-- Font nghệ thuật hiện đại & thanh thoát hỗ trợ tiếng Việt chuẩn -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="./css/style.css?v=10" />
+
+  <!-- Nạp Three.js trực tiếp qua CDN (ES Modules) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Vùng hiển thị 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Giao diện gợi ý lúc chưa mở hộp quà -->
+  <div id="intro-ui" class="overlay-ui">
+    <p id="intro-recipient" class="subtitle"></p>
+    <button id="intro-hint" class="hint-pill" type="button">
+      Chạm vào hộp quà để mở...
+    </button>
+  </div>
+
+  <!-- Giao diện lời chúc sau khi bước vào dải ngân hà -->
+  <div id="message-ui" class="overlay-ui hidden">
+    <h1 id="msg-title" class="title"></h1>
+    <p id="msg-body" class="body-text"></p>
+  </div>
+
+  <!-- Gợi ý khám phá các vì sao tỏ tình ẩn trong tinh vân -->
+  <button id="star-hint-bar" class="star-hint-bar hidden" type="button" title="Nhấn để bay tới vì sao lời nhắn tiếp theo">
+    <span class="star-hint-icon">✦</span>
+    <span id="star-hint-text">Chạm vào các vì sao có vòng sáng để xem lời nhắn</span>
+    <span id="star-progress" class="star-progress">0/16</span>
+  </button>
+
+  <!-- Vòng định vị nhỏ nối trực tiếp vào ngôi sao đang mở -->
+  <div id="star-focus-dot" class="star-focus-dot hidden"></div>
+
+  <!-- Thẻ lời tỏ tình hiện ra ngay tại vị trí ngôi sao trên tinh vân -->
+  <div id="love-note-card" class="love-note-card hidden" role="dialog" aria-live="polite">
+    <div class="love-note-header">
+      <span id="love-note-badge" class="love-note-badge">✦ 01 / 16</span>
+      <button id="love-note-close" class="love-note-close" type="button" title="Đóng">✕</button>
+    </div>
+    <p id="love-note-content" class="love-note-content"></p>
+    <div class="love-note-footer">
+      <button id="love-note-next" class="love-note-next" type="button">
+        Tiếp theo ✦
+      </button>
+    </div>
+  </div>
+
+  <!-- Khung phóng to xem rõ 2 bức ảnh kỷ niệm ở trung tâm tinh vân -->
+  <div id="photo-modal" class="photo-modal hidden" role="dialog" aria-modal="true">
+    <div class="photo-modal-card">
+      <button id="photo-modal-close" class="love-note-close photo-close-btn" type="button" title="Đóng">✕</button>
+      <div class="photo-frame-wrap">
+        <img id="photo-modal-img" src="" alt="Kỷ niệm dễ thương" />
+      </div>
+      <p id="photo-modal-caption" class="photo-modal-caption"></p>
+      <div class="photo-modal-actions">
+        <button id="photo-modal-switch" class="love-note-next" type="button">
+          Xem bức ảnh kia ✦
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Thanh điều khiển góc dưới phải -->
+  <div id="controls">
+    <button id="btn-audio" class="ctrl-btn" title="Bật / Tắt âm thanh">
+      🔊 Âm thanh
+    </button>
+    <button id="btn-clean" class="ctrl-btn" title="Ẩn chữ để quay màn hình (Phím H)">
+      🎬 Ẩn chữ
+    </button>
+    <button id="btn-replay" class="ctrl-btn" title="Đóng hộp & xem lại">
+      🎁 Mở lại
+    </button>
+  </div>
+
+  <!-- Nút ẩn mờ góc trên phải để thoát chế độ quay video -->
+  <button id="btn-restore-ui" title="Hiện lại giao diện (Phím H)">
+    Hiện giao diện
+  </button>
+
+  <!-- Thông báo nhỏ -->
+  <div id="toast"></div>
+
+  <script type="module" src="./js/main.js?v=10"></script>
+</body>
+</html>
