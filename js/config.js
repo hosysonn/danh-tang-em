@@ -82,9 +82,11 @@ export const CONFIG = {
     threshold: 0.24,
   },
 
-  // 6. Âm thanh (nhạc nền đã tắt, chỉ giữ tiếng chuông nhẹ khi chạm mở)
+  // 6. Âm thanh & Nhạc nền
+  // (Mặc định phát hộp nhạc "Can't Help Falling in Love"; nếu bạn chép file music.mp3 vào thư mục assets/ thì web tự phát bài MP3 đó)
   audio: {
-    masterVolume: 0.28,
-    ambientMusic: false,
+    masterVolume: 0.34,
+    ambientMusic: true,
+    bgmUrl: "./assets/music.mp3",
   },
 };

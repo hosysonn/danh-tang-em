@@ -5,12 +5,12 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { CONFIG } from "./config.js?v=10";
-import { CosmicAudio } from "./audio.js?v=10";
-import { createGiftBox } from "./giftBox.js?v=10";
-import { createGalaxy, createGlowTexture } from "./galaxy.js?v=10";
-import { createLoveStars } from "./loveStars.js?v=10";
-import { createCenterPhotos } from "./centerPhotos.js?v=10";
+import { CONFIG } from "./config.js?v=11";
+import { CosmicAudio } from "./audio.js?v=11";
+import { createGiftBox } from "./giftBox.js?v=11";
+import { createGalaxy, createGlowTexture } from "./galaxy.js?v=11";
+import { createLoveStars } from "./loveStars.js?v=11";
+import { createCenterPhotos } from "./centerPhotos.js?v=11";
 
 // --- 1. Đổ nội dung từ CONFIG ra giao diện ---
 const container = document.getElementById("canvas-container");
