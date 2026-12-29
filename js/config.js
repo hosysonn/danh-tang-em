@@ -83,7 +83,7 @@ export const CONFIG = {
   },
 
   // 6. Âm thanh & Nhạc nền
-  // (Mặc định phát hộp nhạc "Can't Help Falling in Love"; nếu bạn chép file music.mp3 vào thư mục assets/ thì web tự phát bài MP3 đó)
+  // (Mặc định phát bản Piano & Hộp nhạc dịu nhẹ bài "Em Đồng Ý (I Do) - Đức Phúc x 911"; nếu chép music.mp3 vào assets/ sẽ tự ưu tiên phát MP3)
   audio: {
     masterVolume: 0.34,
     ambientMusic: true,
