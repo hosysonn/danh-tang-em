@@ -83,10 +83,11 @@ export const CONFIG = {
   },
 
   // 6. Âm thanh & Nhạc nền
-  // (Mặc định phát bản Piano & Hộp nhạc dịu nhẹ bài "Em Đồng Ý (I Do) - Đức Phúc x 911"; nếu chép music.mp3 vào assets/ sẽ tự ưu tiên phát MP3)
+  // Bỏ file nhạc có lời đặt tên "music.mp3" vào thư mục assets/ để phát bản hát thật!
   audio: {
-    masterVolume: 0.34,
+    masterVolume: 0.45,
     ambientMusic: true,
     bgmUrl: "./assets/music.mp3",
+    bgmStartTime: 0, // Số giây bắt đầu phát (tăng lên ví dụ 12 nếu file nhạc dạo đầu quá dài)
   },
 };

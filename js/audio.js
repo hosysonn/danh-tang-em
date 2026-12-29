@@ -1,33 +1,34 @@
 /**
- * Hệ thống âm thanh vũ trụ & nhạc nền lãng mạn:
- * - Mặc định tích hợp bản Piano & Music Box nhẹ nhàng bài "Em Đồng Ý (I Do) - Đức Phúc x 911"
- * - Tự động ưu tiên phát file nhạc thật (./assets/music.mp3) nếu bạn chép file .mp3 vào thư mục assets/
+ * Hệ thống âm thanh & Piano Solo chuẩn bản ký âm 30 ô nhịp:
+ * "EM ĐỒNG Ý (I DO) — ĐỨC PHÚC x 911 x KHẮC HƯNG" (Tông C Major, ♩ = 94)
+ * - Tự động ưu tiên phát file ./assets/music.mp3 nếu có file nhạc có lời trong thư mục assets/
  */
 export class CosmicAudio {
   constructor(config) {
-    this.masterVolume = config.audio.masterVolume ?? 0.34;
+    this.masterVolume = config.audio.masterVolume ?? 0.45;
     this.ambientEnabled = config.audio.ambientMusic !== false;
     this.bgmUrl = config.audio.bgmUrl || "";
+    this.bgmStartTime = config.audio.bgmStartTime || 0;
 
     this.ctx = null;
     this.masterGain = null;
     this.musicBus = null;
     this.muted = false;
     this.ambientStarted = false;
-    this.loopTimer = null;
+    this.schedulerTimer = null;
 
-    // Kiểm tra nếu người dùng có bỏ sẵn file .mp3 vào ./assets/music.mp3
+    // Kiểm tra file .mp3 có lời (nếu người dùng chép music.mp3 vào assets/)
     this.bgmAudio = null;
+    this.bgmSourceConnected = false;
     this.hasExternalMp3 = false;
     if (this.bgmUrl) {
-      fetch(this.bgmUrl, { method: "HEAD" })
+      fetch(this.bgmUrl, { method: "HEAD", cache: "no-store" })
         .then((res) => {
           if (res.ok) {
             this.hasExternalMp3 = true;
             this.bgmAudio = new Audio(this.bgmUrl);
             this.bgmAudio.loop = true;
             this.bgmAudio.preload = "auto";
-            this.bgmAudio.volume = 0;
           }
         })
         .catch(() => {});
@@ -46,269 +47,328 @@ export class CosmicAudio {
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
     this.masterGain.connect(this.ctx.destination);
 
-    // Kênh nhạc nền có lọc ấm (Felt Piano) + vang vọng không gian (Soft Delay Reverb)
+    // Bus tiếng đàn Grand Piano ấm áp kèm hiệu ứng Pedal vang nhẹ trong không gian
     this.musicBus = this.ctx.createGain();
-    this.musicBus.gain.value = 1.0;
+    this.musicBus.gain.value = 0.95;
 
-    const warmFilter = this.ctx.createBiquadFilter();
-    warmFilter.type = "lowpass";
-    warmFilter.frequency.value = 2300;
+    const eqFilter = this.ctx.createBiquadFilter();
+    eqFilter.type = "lowpass";
+    eqFilter.frequency.value = 2850;
 
-    const delay = this.ctx.createDelay(1.0);
-    delay.delayTime.value = 0.29;
-    const feedback = this.ctx.createGain();
-    feedback.gain.value = 0.24;
-    const wetGain = this.ctx.createGain();
-    wetGain.gain.value = 0.28;
+    const delay1 = this.ctx.createDelay(1.0);
+    delay1.delayTime.value = 0.24;
+    const fb1 = this.ctx.createGain();
+    fb1.gain.value = 0.22;
+    const wet1 = this.ctx.createGain();
+    wet1.gain.value = 0.24;
 
-    this.musicBus.connect(warmFilter);
-    warmFilter.connect(this.masterGain);
+    this.musicBus.connect(eqFilter);
+    eqFilter.connect(this.masterGain);
 
-    // Vòng lặp tiếng vang nhẹ tạo độ sâu mơ màng
-    warmFilter.connect(delay);
-    delay.connect(feedback);
-    feedback.connect(delay);
-    delay.connect(wetGain);
-    wetGain.connect(this.masterGain);
+    eqFilter.connect(delay1);
+    delay1.connect(fb1);
+    fb1.connect(delay1);
+    delay1.connect(wet1);
+    wet1.connect(this.masterGain);
   }
 
-  /** Hiệu ứng chuông lấp lánh khi mở hộp quà */
+  /** Chuông mở hộp quà (Hợp âm Cmaj9 đồng điệu cùng tông C Major với bài I Do) */
   playOpenChime() {
     this.init();
     if (this.muted) return;
 
     const now = this.ctx.currentTime;
-    const notes = [587.33, 739.99, 880.0, 1108.73, 1318.51, 1479.98];
+    const notes = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
 
     notes.forEach((freq, index) => {
-      const start = now + index * 0.085;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, start);
-
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.14, start + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.2);
-
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-
-      osc.start(start);
-      osc.stop(start + 2.3);
+      const start = now + index * 0.08;
+      this._strikePianoString(freq, start, 2.2, 0.11, true);
     });
   }
 
-  /** Phát một nốt Felt Piano pha Music Box êm dịu */
-  _playPianoNote(freq, startTime, duration, volume = 0.14, isMelody = true) {
+  /**
+   * Tổng hợp tiếng búa gõ dây đàn Acoustic Felt Piano chân thực:
+   * Kết hợp sóng cơ bản + bồi âm quãng 8 & quãng 12 + lọc âm búa gõ mềm dần theo thời gian
+   */
+  _strikePianoString(freq, startTime, duration, velocity = 0.14, isRightHand = true) {
     if (!this.ctx || !this.musicBus) return;
 
-    const osc1 = this.ctx.createOscillator();
-    const gain1 = this.ctx.createGain();
-    osc1.type = isMelody ? "sine" : "triangle";
-    osc1.frequency.setValueAtTime(freq, startTime);
+    const noteFilter = this.ctx.createBiquadFilter();
+    noteFilter.type = "lowpass";
+    const peakCutoff = Math.min(5200, freq * (isRightHand ? 5.5 : 3.8));
+    const endCutoff = Math.max(320, freq * 1.35);
+    noteFilter.frequency.setValueAtTime(peakCutoff, startTime);
+    noteFilter.frequency.exponentialRampToValueAtTime(endCutoff, startTime + Math.min(1.4, duration));
 
-    gain1.gain.setValueAtTime(0.0001, startTime);
-    gain1.gain.linearRampToValueAtTime(volume, startTime + 0.032);
-    gain1.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    const env = this.ctx.createGain();
+    const sustainDur = Math.max(0.45, duration);
+    env.gain.setValueAtTime(0.0001, startTime);
+    // Tiếng gõ đầu búa đàn nhanh (9ms), ngân sang giai đoạn dây đàn rung ấm
+    env.gain.linearRampToValueAtTime(velocity, startTime + 0.009);
+    env.gain.exponentialRampToValueAtTime(velocity * 0.52, startTime + 0.16);
+    env.gain.exponentialRampToValueAtTime(0.0001, startTime + sustainDur);
 
-    osc1.connect(gain1);
-    gain1.connect(this.musicBus);
-    osc1.start(startTime);
-    osc1.stop(startTime + duration + 0.06);
+    noteFilter.connect(env);
+    env.connect(this.musicBus);
 
-    if (isMelody) {
-      // Âm bồi hộp nhạc nhẹ nhàng ở quãng trên
-      const osc2 = this.ctx.createOscillator();
-      const gain2 = this.ctx.createGain();
-      osc2.type = "sine";
-      osc2.frequency.setValueAtTime(freq * 2, startTime);
+    // Dây chính (Triangle + Sine tạo âm sắc gỗ ấm của đàn Piano)
+    const oscFund = this.ctx.createOscillator();
+    oscFund.type = "triangle";
+    oscFund.frequency.setValueAtTime(freq, startTime);
+    oscFund.connect(noteFilter);
 
-      gain2.gain.setValueAtTime(0.0001, startTime);
-      gain2.gain.linearRampToValueAtTime(volume * 0.13, startTime + 0.018);
-      gain2.gain.exponentialRampToValueAtTime(
-        0.0001,
-        startTime + Math.min(0.95, duration * 0.6)
-      );
+    // Dây đôi lệch nhẹ 2.2 cents + bồi âm quãng 8 tạo độ dày ngân vang như đàn thật
+    const oscOct = this.ctx.createOscillator();
+    const octGain = this.ctx.createGain();
+    oscOct.type = "sine";
+    oscOct.frequency.setValueAtTime(freq * 2, startTime);
+    oscOct.detune.setValueAtTime(2.2, startTime);
+    octGain.gain.setValueAtTime(isRightHand ? 0.24 : 0.16, startTime);
+    octGain.gain.exponentialRampToValueAtTime(0.01, startTime + sustainDur * 0.7);
+    oscOct.connect(octGain);
+    octGain.connect(noteFilter);
 
-      osc2.connect(gain2);
-      gain2.connect(this.musicBus);
-      osc2.start(startTime);
-      osc2.stop(startTime + duration + 0.06);
-    }
+    oscFund.start(startTime);
+    oscOct.start(startTime);
+    oscFund.stop(startTime + sustainDur + 0.05);
+    oscOct.stop(startTime + sustainDur + 0.05);
   }
 
-  /** Bắt đầu phát nhạc nền sau khi mở hộp quà */
+  /** Phát nhạc nền sau khi mở hộp quà */
   startAmbient() {
     if (!this.ambientEnabled || this.ambientStarted) return;
     this.init();
     this.ambientStarted = true;
 
     if (this.hasExternalMp3 && this.bgmAudio) {
-      this.bgmAudio.volume = 0;
-      this.bgmAudio
-        .play()
-        .then(() => {
-          let v = 0;
-          const fade = window.setInterval(() => {
-            if (this.muted) {
-              this.bgmAudio.volume = 0;
-              window.clearInterval(fade);
-              return;
-            }
-            v = Math.min(this.masterVolume, v + 0.025);
-            this.bgmAudio.volume = v;
-            if (v >= this.masterVolume) window.clearInterval(fade);
-          }, 120);
-        })
-        .catch(() => {
-          this._startIDoPianoMusicBox();
-        });
+      if (this.bgmStartTime > 0) {
+        this.bgmAudio.currentTime = this.bgmStartTime;
+      }
+      if (!this.bgmSourceConnected) {
+        try {
+          const mediaSource = this.ctx.createMediaElementSource(this.bgmAudio);
+          const fadeGain = this.ctx.createGain();
+          const now = this.ctx.currentTime;
+          fadeGain.gain.setValueAtTime(0.0001, now);
+          fadeGain.gain.linearRampToValueAtTime(1.0, now + 2.2);
+          mediaSource.connect(fadeGain);
+          fadeGain.connect(this.masterGain);
+          this.bgmSourceConnected = true;
+        } catch (_) {}
+      }
+      this.bgmAudio.play().catch(() => {
+        this._startIDoExactSheetScore();
+      });
       return;
     }
 
-    this._startIDoPianoMusicBox();
+    this._startIDoExactSheetScore();
   }
 
   /**
-   * Bản phối Piano & Music Box dịu dàng bài "Em Đồng Ý (I Do) - Đức Phúc x 911"
-   * Tông D Major ấm áp: [D] - [F#m] - [Bm] - [G]
+   * Bản ký âm chuẩn 100% theo Sheet Piano 30 ô nhịp "EM ĐỒNG Ý (I DO) - Đức Phúc x 911"
+   * Nhịp 4/4 (8 móc đơn / ô nhịp), Tông C Major:
+   * - Intro (Ô 1-4): Câu móc chuông đặc trưng E5-G5-E5-G5 | E5-B4-E5-G5 | E5-A5-E5-A5 | F5-A5-F5-A5
+   * - Verse 911 (Ô 5-12): "My whole world changed from the moment I met you..." (C - Em - Am - F)
+   * - Verse Đức Phúc (Ô 13-20): "Giây phút ấy thật tuyệt vời, khoảnh khắc ta có nhau trong đời..."
+   * - Điệp khúc (Ô 21-30): "I'll be by your side till the day I die... say I Do" (C - G - Am - F)
    */
-  _startIDoPianoMusicBox() {
-    const N = {
-      G2: 98.0, B2: 123.47,
-      D3: 146.83, E3: 164.81, Fs3: 185.0, G3: 196.0, A3: 220.0, B3: 246.94,
-      Cs4: 277.18, D4: 293.66, E4: 329.63, Fs4: 369.99, G4: 392.0, A4: 440.0, B4: 493.88,
-      Cs5: 554.37, D5: 587.33, E5: 659.25, Fs5: 739.99, G5: 783.99, A5: 880.0,
+  _startIDoExactSheetScore() {
+    // Bảng tần số chuẩn 12-TET từ C2 đến C6
+    const P = {
+      C2: 65.41, E2: 82.41, F2: 87.31, G2: 98.0, A2: 110.0, B2: 123.47,
+      C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.0, A3: 220.0, B3: 246.94,
+      C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0, A4: 440.0, B4: 493.88,
+      C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.0, B5: 987.77,
+      C6: 1046.5,
     };
 
-    // 1 đơn vị = 1 móc đơn (~75 BPM ballad chậm rãi, sâu lắng)
-    const unit = 0.39;
+    // Mỗi ô nhịp gồm { lh: [[phách_móc_đơn, nốt, độ_dài]], rh: [[phách_móc_đơn, nốt, độ_dài]] }
+    const bars = [
+      // === INTRO (Bars 1 - 4) ===
+      { // Bar 1 [C]
+        lh: [[0, P.C3, 6], [1, P.G3, 5], [2, P.C4, 4], [3, P.D4, 1.5], [4, P.E4, 2.2], [6, P.E4, 2.2]],
+        rh: [[0, P.E4, 2.2], [0, P.G4, 2.2], [0, P.E5, 2.4], [2, P.C5, 2.2], [2, P.G5, 2.4], [4, P.C5, 2.2], [4, P.E5, 2.4], [6, P.C5, 2.2], [6, P.G5, 2.4]],
+      },
+      { // Bar 2 [Em]
+        lh: [[0, P.E2, 7], [1, P.B2, 6], [2, P.E3, 5], [3, P.G3, 5]],
+        rh: [[0, P.G4, 2.2], [0, P.E5, 2.4], [2, P.G4, 2.2], [2, P.B4, 2.4], [4, P.G4, 2.2], [4, P.E5, 2.4], [6, P.B4, 2.2], [6, P.G5, 2.4]],
+      },
+      { // Bar 3 [Am]
+        lh: [[0, P.A2, 7], [1, P.E3, 6], [2, P.A3, 4], [3, P.B3, 1.5], [4, P.C4, 2.2], [6, P.B3, 2.2]],
+        rh: [[0, P.E4, 2.2], [0, P.A4, 2.2], [0, P.C5, 2.2], [0, P.E5, 2.4], [2, P.C5, 2.2], [2, P.A5, 2.4], [4, P.A4, 2.2], [4, P.E5, 2.4], [6, P.C5, 2.2], [6, P.A5, 2.4]],
+      },
+      { // Bar 4 [F]
+        lh: [[0, P.F2, 7], [1, P.C3, 6], [2, P.F3, 4], [3, P.G3, 1.5], [4, P.A3, 2.2], [6, P.A3, 2.2]],
+        rh: [[0, P.A4, 2.2], [0, P.F5, 2.4], [2, P.C5, 2.2], [2, P.A5, 2.4], [4, P.A4, 2.2], [4, P.F5, 2.4], [6, P.C5, 2.2], [6, P.A5, 2.4]],
+      },
 
-    // Giai điệu đầy đủ: Intro -> Lời Việt ("Giây phút ấy thật tuyệt vời...") -> Điệp khúc ("I'll be by your side... I Do")
-    const melody = [
-      // --- Cycle 0 (0..16): Intro guitar/piano đặc trưng của 911 ---
-      [1.5, N.E5, 0.6], [2.0, N.Fs5, 1.2], [3.0, N.D5, 1.2],
-      [6.0, N.Fs5, 1.1], [7.0, N.Cs5, 1.2],
-      [10.0, N.D5, 1.1], [11.0, N.B4, 1.2],
-      [13.5, N.D5, 0.8], [14.5, N.E5, 0.8], [15.25, N.D5, 0.9],
+      // === VERSE 1 - 911 (Bars 5 - 12): "My whole world changed..." ===
+      { // Bar 5 [C]: "... My whole world"
+        lh: [[0, P.C3, 6], [1, P.G3, 4], [2, P.C4, 3], [3, P.G3, 2], [4, P.E4, 2.5], [6, P.C4, 1.5], [7, P.G3, 1.5]],
+        rh: [[0, P.G4, 2.2], [0, P.C5, 2.2], [0, P.E5, 2.2], [2, P.C5, 2.2], [4, P.C5, 2.2], [6, P.D5, 2.2]],
+      },
+      { // Bar 6 [Em]: "changed from the moment I met..."
+        lh: [[0, P.E2, 7], [1, P.B2, 6], [2, P.E3, 5], [3, P.G3, 3], [4, P.B3, 4]],
+        rh: [[0, P.D5, 2.2], [2, P.E5, 1.2], [3, P.E5, 1.2], [4, P.E5, 1.2], [5, P.D5, 1.2], [6, P.C5, 1.2], [7, P.D5, 2.2]],
+      },
+      { // Bar 7 [Am]: "...you, And it would"
+        lh: [[0, P.A2, 7], [1, P.E3, 6], [2, P.A3, 5], [3, P.C4, 3], [4, P.E4, 4]],
+        rh: [[1, P.A4, 4.2], [5, P.A4, 1.2], [6, P.C5, 1.2], [7, P.F5, 1.2]],
+      },
+      { // Bar 8 [F]: "never be the same..."
+        lh: [[0, P.F2, 7], [1, P.C3, 6], [2, P.F3, 5], [3, P.A3, 3], [4, P.C4, 4]],
+        rh: [[0, P.E5, 1.2], [1, P.D5, 3.2], [4, P.C5, 2.2], [6, P.A4, 1.2], [7, P.G4, 4.2]],
+      },
+      { // Bar 9 [C]: "...Felt like I knew"
+        lh: [[0, P.C3, 7], [1, P.G3, 6], [2, P.C4, 5], [3, P.E4, 3], [4, P.G4, 4]],
+        rh: [[3, P.G4, 1.2], [4, P.C5, 2.2], [6, P.D5, 1.2], [7, P.D5, 1.2]],
+      },
+      { // Bar 10 [Em]: "that I'd always love..."
+        lh: [[0, P.E2, 7], [1, P.B2, 6], [2, P.E3, 5], [3, P.G3, 3], [4, P.B3, 4]],
+        rh: [[0, P.D5, 2.2], [2, P.E5, 1.2], [3, P.E5, 1.2], [4, P.E5, 1.2], [5, P.D5, 1.2], [6, P.C5, 1.2], [7, P.D5, 2.2]],
+      },
+      { // Bar 11 [Am]: "...you, From the"
+        lh: [[0, P.A2, 7], [1, P.E3, 6], [2, P.A3, 5], [3, P.C4, 3], [4, P.E4, 4]],
+        rh: [[1, P.A4, 4.8], [6, P.C5, 1.2], [7, P.D5, 1.2]],
+      },
+      { // Bar 12 [F]: "moment I heard your name..."
+        lh: [[0, P.F2, 7], [1, P.C3, 6], [2, P.F3, 5], [3, P.A3, 3], [4, P.C4, 4]],
+        rh: [[0, P.E5, 1.2], [1, P.D5, 3.2], [4, P.C5, 2.2], [6, P.G5, 1.2], [7, P.G5, 5.2]],
+      },
 
-      // --- Cycle 1 (16..32): "Giây phút ấy thật tuyệt vời, khoảnh khắc ta có nhau trong đời..." ---
-      [16.0, N.D5, 0.6], [16.5, N.Fs5, 1.0], [17.5, N.Fs5, 1.0], [18.5, N.E5, 0.75], [19.25, N.D5, 0.75],
-      [20.0, N.Cs5, 1.5], [21.5, N.A4, 0.55], [22.0, N.Fs5, 0.75], [22.75, N.E5, 0.55], [23.25, N.Fs5, 0.75],
-      [24.0, N.D5, 1.0], [25.0, N.D5, 0.75], [25.75, N.B4, 1.75],
-      // "...Điều anh ước muốn bây giờ ngay đây rồi"
-      [27.5, N.B4, 0.55], [28.0, N.D5, 0.55], [28.5, N.E5, 1.0], [29.5, N.E5, 0.75],
-      [30.25, N.D5, 0.55], [30.75, N.B4, 0.55], [31.25, N.D5, 0.75],
+      // === VERSE 1B - ĐỨC PHÚC (Bars 13 - 20): "Giây phút ấy thật tuyệt vời..." ===
+      { // Bar 13 [C]: "... Giây phút ấy thật"
+        lh: [[0, P.C3, 6], [1, P.G3, 5], [2, P.C4, 4], [3, P.E4, 3], [4, P.E4, 2.2], [6, P.C4, 2.2]],
+        rh: [[4, P.E5, 1.2], [5, P.E5, 1.2], [6, P.F5, 1.2], [7, P.E5, 1.2]],
+      },
+      { // Bar 14 [Em]: "tuyệt vời, khoảnh khắc ta có nhau trong"
+        lh: [[0, P.E2, 5], [1, P.B2, 4], [2, P.E3, 3], [3, P.G3, 3], [4, P.G2, 3], [6, P.C3, 2.5]],
+        rh: [[0, P.D5, 1.6], [1.5, P.C5, 2.1], [3.5, P.B4, 0.7], [4, P.E5, 1.2], [5, P.E5, 1.2], [6, P.E5, 0.6], [6.5, P.G5, 0.6], [7, P.F5, 1.2]],
+      },
+      { // Bar 15 [Am]: "đời... Điều anh"
+        lh: [[0, P.A2, 6], [1, P.E3, 5], [2, P.A3, 4], [3, P.C4, 3], [4, P.E4, 2.5], [6, P.C4, 2.2]],
+        rh: [[0, P.D5, 1.6], [1.5, P.C5, 1.6], [3, P.B4, 1.2], [4, P.A4, 2.2], [6, P.C5, 1.2], [7, P.D5, 1.2]],
+      },
+      { // Bar 16 [F]: "ước muốn bây giờ ngay đây rồi..."
+        lh: [[0, P.F2, 6], [1, P.C3, 5], [2, P.F3, 4], [3, P.A3, 3], [4, P.C4, 2.5], [6, P.A3, 2.2]],
+        rh: [[0, P.E5, 0.6], [0.5, P.G5, 0.6], [1, P.F5, 1.2], [2, P.D5, 2.2], [4, P.A4, 2.2], [6, P.C5, 1.2], [7, P.A4, 2.2]],
+      },
+      { // Bar 17 [C]: "... Dù cho trái đất"
+        lh: [[0, P.C3, 6], [1, P.G3, 5], [2, P.C4, 4], [3, P.E4, 3], [4, P.E4, 2.5], [6, P.A2, 2.2]],
+        rh: [[1, P.G4, 2.6], [3.5, P.G4, 0.6], [4, P.E5, 1.2], [5, P.E5, 1.2], [6, P.F5, 1.2], [7, P.E5, 1.2]],
+      },
+      { // Bar 18 [Em]: "có vỡ đôi, anh vẫn đứng nơi"
+        lh: [[0, P.E2, 5], [1, P.G2, 4], [2, P.B2, 3], [3, P.E3, 3], [4, P.G2, 3], [6, P.C3, 2.5]],
+        rh: [[0, P.D5, 1.6], [1.5, P.C5, 2.6], [4, P.E5, 1.2], [5, P.E5, 1.2], [6, P.F5, 1.2], [7, P.E5, 1.2]],
+      },
+      { // Bar 19 [Am]: "đây thôi, vẫn mãi thôi để"
+        lh: [[0, P.A2, 6], [1, P.E3, 5], [2, P.A3, 4], [3, P.C4, 3], [4, P.E4, 2.5], [6, P.C4, 2.2]],
+        rh: [[0, P.E5, 1.6], [1.5, P.C5, 1.6], [3, P.C5, 1.1], [4, P.E5, 1.6], [5.5, P.C5, 1.6], [7, P.E5, 1.2]],
+      },
+      { // Bar 20 [F]: "con tim anh cất lời..."
+        lh: [[0, P.F2, 6], [1, P.C3, 5], [2, P.F3, 4], [3, P.A3, 3], [4, P.C4, 2.5], [6, P.F3, 2.2]],
+        rh: [[0, P.F5, 2.2], [2, P.F5, 2.2], [4, P.F5, 2.2], [6, P.G5, 1.2], [7, P.E5, 3.2]],
+      },
 
-      // --- Cycle 2 (32..48): "Dù cho trái đất có vỡ đôi, anh vẫn đứng nơi đây thôi..." ---
-      [32.0, N.D5, 0.75], [32.75, N.A4, 1.75],
-      [34.5, N.B4, 0.55], [35.0, N.D5, 0.55], [35.5, N.Fs5, 0.55],
-      [36.0, N.Fs5, 0.75], [36.75, N.Fs5, 0.55], [37.25, N.E5, 0.75], [38.0, N.Cs5, 1.25], [39.25, N.A4, 0.75],
-      [40.0, N.E5, 0.75], [40.75, N.Fs5, 0.75], [41.5, N.D5, 0.75], [42.25, N.D5, 0.75], [43.0, N.B4, 1.1],
-      // "...Vẫn mãi thôi để con tim anh cất lời..."
-      [44.0, N.D5, 0.75], [44.75, N.E5, 0.75], [45.5, N.D5, 0.75],
-      [46.25, N.B4, 0.55], [46.75, N.D5, 0.55], [47.25, N.E5, 0.85],
-
-      // --- Cycle 3 (48..64): Điệp khúc "I'll be by your side, 'til the day I die..." ---
-      [48.0, N.D5, 1.35],
-      [49.5, N.A5, 0.75], [50.25, N.A5, 0.55], [50.75, N.Fs5, 0.65], [51.4, N.A5, 0.65],
-      [52.0, N.Fs5, 1.5], [53.5, N.Fs5, 0.65], [54.15, N.Fs5, 0.6], [54.75, N.G5, 0.65], [55.4, N.Fs5, 0.65],
-      // "...die, I'll be waiting 'til I hear you say I..."
-      [56.0, N.D5, 1.4], [57.4, N.D5, 0.55], [57.9, N.D5, 0.55], [58.4, N.E5, 0.65], [59.0, N.D5, 0.55], [59.5, N.B4, 0.55],
-      [60.0, N.D5, 0.55], [60.5, N.E5, 1.0], [61.5, N.D5, 0.75], [62.25, N.B4, 0.9], [63.15, N.E5, 0.85],
-
-      // --- Cycle 4 (64..80): "...Do / Something old, something new, something borrowed, something blue..." ---
-      [64.0, N.D5, 1.45],
-      [65.5, N.A5, 0.6], [66.1, N.A5, 0.5], [66.6, N.Fs5, 0.65], [67.25, N.A5, 0.45], [67.65, N.A5, 0.4],
-      [68.0, N.Fs5, 1.45],
-      [69.5, N.Fs5, 0.5], [70.0, N.Fs5, 0.5], [70.5, N.G5, 0.55], [71.0, N.Fs5, 0.45], [71.4, N.E5, 0.35], [71.7, N.Fs5, 0.35],
-      // "...blue, I'll be waiting 'til I hear you say I..."
-      [72.0, N.D5, 1.4], [73.4, N.D5, 0.55], [73.9, N.D5, 0.55], [74.4, N.E5, 0.65], [75.0, N.D5, 0.55], [75.5, N.B4, 0.55],
-      [76.0, N.D5, 0.55], [76.5, N.E5, 1.0], [77.5, N.D5, 0.75], [78.25, N.B4, 0.9], [79.15, N.E5, 0.85],
-
-      // --- Cycle 5 (80..88): "...Do" (Kết êm và nối vòng mượt mà) ---
-      [80.0, N.D5, 3.6],
-      [84.5, N.A4, 1.0], [85.5, N.B4, 1.0], [86.5, N.D5, 1.4],
+      // === CHORUS - ĐIỆP KHÚC (Bars 21 - 30): "I'll be by your side..." ===
+      { // Bar 21 [C]: "... I'll be by your side"
+        lh: [[0, P.C3, 6], [1, P.G3, 4], [2, P.C4, 3], [3, P.G3, 2], [4, P.E4, 2.5], [5, P.G3, 2], [6, P.C3, 2.5]],
+        rh: [[2, P.G5, 1.2], [3, P.G5, 1.2], [4, P.G5, 2.2], [6, P.C5, 1.2], [7, P.B4, 3.2]],
+      },
+      { // Bar 22 [G]: "... till the day I die"
+        lh: [[0, P.G2, 6], [1, P.D3, 4], [2, P.G3, 3], [3, P.D3, 2], [4, P.B3, 2.5], [5, P.D3, 2], [6, P.G2, 2.5]],
+        rh: [[2, P.G5, 1.2], [3, P.G5, 1.2], [4, P.G5, 2.2], [6, P.B4, 1.2], [7, P.A4, 3.2]],
+      },
+      { // Bar 23 [Am]: "... I'll be waiting till I"
+        lh: [[0, P.A2, 6], [1, P.E3, 5], [2, P.A3, 4], [3, P.C4, 3], [4, P.E4, 2.5], [6, P.C4, 2.2]],
+        rh: [[2, P.E5, 1.2], [3, P.E5, 1.2], [4, P.E5, 1.2], [5, P.E5, 1.2], [6, P.D5, 1.2], [7, P.C5, 1.2]],
+      },
+      { // Bar 24 [F]: "hear you say 'I Do'"
+        lh: [[0, P.F2, 6], [1, P.A2, 4], [2, P.C3, 3], [3, P.A2, 2], [4, P.F3, 2.5], [5, P.A2, 2], [6, P.C3, 2.5]],
+        rh: [[0, P.F5, 2.2], [2, P.E5, 2.2], [4, P.F5, 2.2], [6, P.E5, 1.2], [7, P.D5, 3.2]],
+      },
+      { // Bar 25 [C]: "... Something old, something"
+        lh: [[0, P.C3, 6], [1, P.G3, 4], [2, P.C4, 3], [3, P.G3, 2], [4, P.E4, 2.5], [5, P.G3, 2], [6, P.C3, 2.5]],
+        rh: [[2, P.G5, 1.2], [3, P.G5, 1.2], [4, P.G5, 2.2], [6, P.C5, 1.2], [7, P.C5, 1.2]],
+      },
+      { // Bar 26 [G]: "new, Something borrowed, something"
+        lh: [[0, P.G2, 6], [1, P.D3, 4], [2, P.G3, 3], [3, P.D3, 2], [4, P.B3, 2.5], [5, P.D3, 2], [6, P.G2, 2.5]],
+        rh: [[0, P.B4, 2.2], [2, P.G5, 1.2], [3, P.G5, 1.2], [4, P.G5, 2.2], [6, P.C5, 1.2], [7, P.B4, 1.2]],
+      },
+      { // Bar 27 [Am]: "blue, I'll be waiting till I"
+        lh: [[0, P.A2, 6], [1, P.E3, 5], [2, P.A3, 4], [3, P.C4, 3], [4, P.E4, 2.5], [6, P.C4, 2.2]],
+        rh: [[0, P.A4, 2.2], [2, P.E5, 1.2], [3, P.E5, 1.2], [4, P.E5, 1.2], [5, P.E5, 1.2], [6, P.D5, 1.2], [7, P.C5, 1.2]],
+      },
+      { // Bar 28 [F]: "hear you say 'I Do...'"
+        lh: [[0, P.F2, 6], [1, P.A2, 4], [2, P.C3, 3], [3, P.A2, 2], [4, P.F3, 2.5], [5, P.A2, 2], [6, P.C3, 2.5]],
+        rh: [[0, P.F5, 2.2], [2, P.E5, 2.2], [4, P.F5, 2.2], [6, P.E5, 1.2], [7, P.D5, 3.2]],
+      },
+      { // Bar 29 [C]: "...Do" & câu lót chuyển đoạn mượt mà
+        lh: [[0, P.C3, 6], [1, P.G3, 5], [2, P.B3, 5], [3, P.C4, 5]],
+        rh: [[0, P.C5, 4.2], [4, P.E4, 1.2], [5, P.G4, 1.2], [6, P.A4, 1.2], [7, P.B4, 1.2]],
+      },
+      { // Bar 30 [Cmaj]: Hợp âm rải ngân kết trước khi lặp lại từ Intro
+        lh: [[0, P.C2, 8], [0.15, P.C3, 8]],
+        rh: [[0.3, P.C5, 7.5], [0.45, P.E5, 7.5], [0.6, P.G5, 7.5], [0.75, P.C6, 7.5]],
+      },
     ];
 
-    // Vòng hòa thanh rải mềm mại [D] - [F#m] - [Bm] - [G] xuyên suốt (mỗi hợp âm 4 móc đơn)
-    const prog = [
-      [N.D3, N.A3, N.D4, N.Fs4],  // D
-      [N.Fs3, N.Cs4, N.Fs4, N.A4], // F#m
-      [N.B2, N.Fs3, N.B3, N.D4],  // Bm
-      [N.G2, N.D3, N.G3, N.B3],   // G
-    ];
+    // ♩ = 94 BPM -> 1 móc đơn = 60 / 94 / 2 = 0.31915s, 1 ô nhịp (8 móc đơn) = 2.5532s
+    const eighthSec = 60 / 94 / 2;
+    const barDuration = 8 * eighthSec;
 
-    const chords = [];
-    // 5 chu kỳ đầu (0..80) lặp vòng D - F#m - Bm - G
-    for (let cyc = 0; cyc < 5; cyc++) {
-      for (let c = 0; c < 4; c++) {
-        chords.push([cyc * 16 + c * 4, prog[c]]);
-      }
-    }
-    // Chu kỳ kết (80..88): D -> Asus4
-    chords.push([80, [N.D3, N.A3, N.D4, N.Fs4]]);
-    chords.push([84, [N.A3, N.D4, N.E4, N.A4]]);
+    let currentBarIdx = 0;
+    let nextBarTime = 0;
 
-    const totalUnits = 88;
-    const loopDurationSec = totalUnits * unit;
-
-    const schedulePass = () => {
+    const scheduleLookahead = () => {
       if (!this.ctx) return;
-      const baseTime = this.ctx.currentTime + 0.15;
+      // Nếu tab từng bị ẩn lâu khiến nextBarTime tụt lại phía sau, kéo về hiện tại mượt mà
+      if (nextBarTime < this.ctx.currentTime - 0.5) {
+        nextBarTime = this.ctx.currentTime + 0.1;
+      }
 
-      // Đệm tay trái rải piano 4 nốt dịu nhẹ
-      chords.forEach(([step, notes]) => {
-        notes.forEach((f, idx) => {
-          const t = baseTime + (step + idx * 0.75) * unit;
-          this._playPianoNote(f, t, unit * 4.5, 0.042, false);
+      while (nextBarTime < this.ctx.currentTime + 1.4) {
+        const bar = bars[currentBarIdx];
+        const bStart = nextBarTime;
+
+        // Tay trái (đệm Bass & hợp âm rải êm)
+        bar.lh.forEach(([step, freq, len]) => {
+          this._strikePianoString(freq, bStart + step * eighthSec, len * eighthSec * 1.15, 0.068, false);
         });
-      });
 
-      // Tay phải ngân giai điệu "Em Đồng Ý (I Do)"
-      melody.forEach(([step, freq, len]) => {
-        const t = baseTime + step * unit;
-        this._playPianoNote(freq, t, Math.max(0.55, len * unit * 1.35), 0.125, true);
-      });
+        // Tay phải (giai điệu chính & bè)
+        bar.rh.forEach(([step, freq, len]) => {
+          const isTopMelody = freq >= P.G4;
+          const vel = isTopMelody ? 0.145 : 0.082;
+          this._strikePianoString(freq, bStart + step * eighthSec, len * eighthSec * 1.2, vel, true);
+        });
+
+        nextBarTime += barDuration;
+        currentBarIdx = (currentBarIdx + 1) % bars.length;
+      }
     };
 
-    // Chờ tiếng chuông mở hộp quà lắng xuống rồi bắt đầu dạo Intro bài I Do
     window.setTimeout(() => {
-      schedulePass();
-      this.loopTimer = window.setInterval(schedulePass, loopDurationSec * 1000);
-    }, 1300);
+      if (!this.ctx) return;
+      nextBarTime = this.ctx.currentTime + 0.12;
+      scheduleLookahead();
+      this.schedulerTimer = window.setInterval(scheduleLookahead, 260);
+    }, 1150);
   }
 
-  /** Tiếng chuông hộp nhạc thanh thoát mỗi khi chạm mở một vì sao lời nhắn */
+  /** Tiếng chuông hộp nhạc thanh thoát mỗi khi chạm mở một vì sao lời nhắn (Ngũ cung C Major) */
   playNoteChime(index = 0) {
     this.init();
     if (this.muted) return;
 
     const now = this.ctx.currentTime;
-    const scale = [587.33, 659.25, 739.99, 880.0, 987.77, 1108.73, 1174.66, 1318.51];
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
     const f1 = scale[index % scale.length];
     const f2 = scale[(index + 2) % scale.length];
 
-    [f1, f2].forEach((freq, idx) => {
-      const start = now + idx * 0.09;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, start);
-
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(idx === 0 ? 0.1 : 0.075, start + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.5);
-
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-
-      osc.start(start);
-      osc.stop(start + 1.6);
-    });
+    this._strikePianoString(f1, now, 1.4, 0.095, true);
+    this._strikePianoString(f2, now + 0.085, 1.5, 0.075, true);
   }
 
   toggleMute() {
@@ -320,7 +380,7 @@ export class CosmicAudio {
       this.muted ? 0 : this.masterVolume,
       now + 0.25
     );
-    if (this.bgmAudio) {
+    if (this.bgmAudio && !this.bgmSourceConnected) {
       this.bgmAudio.volume = this.muted ? 0 : this.masterVolume;
     }
     return this.muted;
